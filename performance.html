@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0e0e0e">
+<title>S I E · Performance</title>
+<style>
+:root{--bg:#0e0e0e;--card:#171717;--line:#262626;--tx:#f2f2f2;--mut:#8a8a8a;--up:#2ecc71;--dn:#ff5a5f;--gold:#e8c35a}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));max-width:720px;margin:0 auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+h1{margin:0;font-size:20px;letter-spacing:.35em;font-weight:800}
+a.back{color:var(--mut);text-decoration:none;font-size:13px}
+.badge{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.08em;padding:3px 9px;border-radius:99px;border:1px solid var(--line);color:var(--gold)}
+.sub{color:var(--mut);font-size:12.5px;margin:0 0 14px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.card.wide{grid-column:1/-1}
+.lbl{color:var(--mut);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase}
+.val{font-size:24px;font-weight:800;margin-top:2px;font-variant-numeric:tabular-nums}
+.up{color:var(--up)}.dn{color:var(--dn)}
+svg{display:block;width:100%;height:auto}
+.tw{overflow-x:auto;margin-top:4px}
+table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:600;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase}
+.empty{color:var(--mut);text-align:center;padding:26px 8px}
+.pick{margin-top:12px;font-size:12.5px;color:var(--mut)}
+.pick input{color:var(--mut);font-size:12.5px;max-width:100%}
+footer{margin-top:18px;color:var(--mut);font-size:11.5px;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <h1>S I E</h1>
+  <span><span class="badge" id="mode">—</span></span>
+</header>
+<p class="sub" id="upd">Memuat performance…</p>
+
+<div id="main" hidden>
+  <div class="grid">
+    <div class="card"><div class="lbl">P/L total</div><div class="val" id="pl">—</div></div>
+    <div class="card"><div class="lbl">P/L %</div><div class="val" id="pp">—</div></div>
+    <div class="card"><div class="lbl">Win rate</div><div class="val" id="wr">—</div></div>
+    <div class="card"><div class="lbl">Wallet total</div><div class="val" id="wl">—</div></div>
+    <div class="card"><div class="lbl">Entry</div><div class="val" id="tr">—</div></div>
+    <div class="card"><div class="lbl">Hari aktif</div><div class="val" id="dy">—</div></div>
+    <div class="card wide"><div class="lbl">Kurva P/L kumulatif (per hari)</div><svg id="eq" viewBox="0 0 640 200" role="img" aria-label="Kurva P/L kumulatif"></svg></div>
+    <div class="card wide"><div class="lbl">Harian (terbaru dulu)</div>
+      <div class="tw"><table><thead><tr><th>Tanggal</th><th>Entry</th><th>Win</th><th>P/L</th></tr></thead><tbody id="rows"></tbody></table></div>
+    </div>
+  </div>
+</div>
+
+<div id="none" class="card empty" hidden>
+  Belum ada data performance.
+  <div class="pick">Uji lokal: <input type="file" id="f" accept="application/json,.json"></div>
+</div>
+
+<footer>Powered by S I E · Created by Nana Lafea<br>Hasil masa lalu bukan jaminan hasil berikutnya. Trading berisiko tinggi.</footer>
+
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  function money(v,sign){var s=(sign&&v>0?'+':'')+(v<0?'-':'')+'$'+Math.abs(v).toFixed(2);return s}
+  function setCls(el,v){el.className='val '+(v>0?'up':v<0?'dn':'')}
+  function render(d){
+    if(!d||typeof d!=='object'){return empty()}
+    var days=Array.isArray(d.days)?d.days:[];
+    var pl=+d.pl_total||0,pp=+d.pl_pct||0,wl=+d.wallet_total||0,tr=+d.trades||0,wn=+d.wins||0;
+    $('mode').textContent=d.mode||'—';
+    $('pl').textContent=money(pl,true);setCls($('pl'),pl);
+    $('pp').textContent=(pp>0?'+':'')+pp.toFixed(2)+'%';setCls($('pp'),pp);
+    $('wr').textContent=tr?Math.round(wn/tr*100)+'%':'—';
+    $('wl').textContent=money(wl,false);
+    $('tr').textContent=String(tr);
+    $('dy').textContent=String(days.length);
+    var t=d.updated?new Date(d.updated):null;
+    $('upd').textContent=t&&!isNaN(t)?'Diperbarui '+t.toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'}):'';
+    chart(days);
+    var tb=$('rows');tb.textContent='';
+    days.slice().reverse().slice(0,30).forEach(function(o){
+      var tr_=document.createElement('tr'),v=+o.pl||0;
+      [o.d,String(o.n||0),String(o.w||0),money(v,true)].forEach(function(x,i){
+        var td=document.createElement('td');td.textContent=x;if(i===3)td.className=v>0?'up':v<0?'dn':'';tr_.appendChild(td)});
+      tb.appendChild(tr_)});
+    $('none').hidden=true;$('main').hidden=false;
+  }
+  function chart(days){
+    var svg=$('eq'),W=640,H=200,P=14,NS='http://www.w3.org/2000/svg';svg.textContent='';
+    if(!days.length)return;
+    var c=0,pts=[0];days.forEach(function(o){c+=(+o.pl||0);pts.push(c)});
+    var mn=Math.min.apply(null,pts),mx=Math.max.apply(null,pts);if(mx===mn){mx+=1;mn-=1}
+    var X=function(i){return P+(pts.length>1?i/(pts.length-1):0)*(W-2*P)},Y=function(v){return H-P-(v-mn)/(mx-mn)*(H-2*P)};
+    var z=document.createElementNS(NS,'line');z.setAttribute('x1',P);z.setAttribute('x2',W-P);z.setAttribute('y1',Y(0));z.setAttribute('y2',Y(0));z.setAttribute('stroke','#333');z.setAttribute('stroke-dasharray','4 4');svg.appendChild(z);
+    var d=pts.map(function(v,i){return(i?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)}).join(' ');
+    var up=pts[pts.length-1]>=0,col=up?'#2ecc71':'#ff5a5f';
+    var a=document.createElementNS(NS,'path');a.setAttribute('d',d+' L'+X(pts.length-1).toFixed(1)+' '+Y(0).toFixed(1)+' L'+X(0).toFixed(1)+' '+Y(0).toFixed(1)+' Z');a.setAttribute('fill',col);a.setAttribute('opacity','.12');svg.appendChild(a);
+    var p=document.createElementNS(NS,'path');p.setAttribute('d',d);p.setAttribute('fill','none');p.setAttribute('stroke',col);p.setAttribute('stroke-width','2.5');p.setAttribute('stroke-linejoin','round');p.setAttribute('stroke-linecap','round');svg.appendChild(p);
+  }
+  function empty(){$('main').hidden=true;$('none').hidden=false;$('upd').textContent=''}
+  $('f').addEventListener('change',function(e){
+    var f=e.target.files&&e.target.files[0];if(!f)return;
+    var r=new FileReader();r.onload=function(){try{render(JSON.parse(r.result))}catch(x){empty()}};r.readAsText(f)});
+  var F=location.search.indexOf('demo')>-1?'performance-demo.json':'performance.json';
+  function load(){
+    fetch('https://api.github.com/repos/sie-trade/S-I-E/contents/'+F,{headers:{Accept:'application/vnd.github.raw+json'},cache:'no-store'})
+      .then(function(r){if(!r.ok)throw 0;return r.json()})
+      .catch(function(){return fetch(F+'?t='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()})})
+      .then(render).catch(function(){if($('main').hidden)empty()});
+  }
+  load();setInterval(load,120000);
+})();
+</script>
+</body>
+</html>
